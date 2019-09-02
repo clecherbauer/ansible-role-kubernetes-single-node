@@ -1,0 +1,161 @@
+---
+- name: disable swap
+  command: swapoff -a
+
+- name: disable swap in fstab
+  replace:
+    path: /etc/fstab
+    regexp: '^(?!#)(.+?\sswap\s+sw\s+.*)$'
+    replace: '#\1'
+
+- name: add kubernetes repo key
+  shell:
+    curl -L https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo apt-key add -
+
+- name: add kubernetes repo
+  apt_repository:
+    repo: "deb http://apt.kubernetes.io/ kubernetes-xenial main"
+    state: present
+
+- name: install kubernetes
+  package:
+    name: "{{ item }}"
+    state: latest
+  loop:
+    - kubelet
+    - kubeadm
+    - kubectl
+    - kubernetes-cni
+
+- name: create ca certs dir
+  file:
+    path: /etc/kubernetes/pki
+    state: directory
+
+- stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: stat_kubeletconfig
+
+- name: init cluster as master
+  shell:
+    kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: create kubectl config dir root
+  file:
+    path: /root/.kube
+    state: directory
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: copy kubectl config root
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /root/.kube/config
+    remote_src: yes
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: create kubectl config dir remote user
+  file:
+    path: /home/{{ kubernetes_remote_user }}/.kube
+    state: directory
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: copy kubectl config remote user
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /home/{{ kubernetes_remote_user }}/.kube/config
+    remote_src: yes
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: register contents of /etc/kubernetes/admin.conf
+  command: cat /etc/kubernetes/admin.conf
+  register: kubelet_config_content
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: print kubectl config
+  debug:
+    msg:
+      - "The value of /etc/kubernetes/admin.conf is:"
+      - "{{ kubelet_config_content.stdout }}"
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: allow single node cluster
+  shell:
+    kubectl taint nodes --all node-role.kubernetes.io/master-
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: add flannel
+  shell: |
+    kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: add flannel rbac
+  shell: |
+    kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/k8s-manifests/kube-flannel-rbac.yml
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: add gitlab registry credentials
+  shell: |
+    kubectl create secret docker-registry regcred --docker-server={{ kubernetes_docker_registry }} --docker-username={{ kubernetes_docker_registry_user }} --docker-password='{{ kubernetes_docker_registry_password }}' --docker-email={{ kubernetes_docker_registry_user }}
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: copy helm rbac config
+  copy:
+    content: |
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: tiller
+        namespace: kube-system
+      ---
+      kind: ClusterRoleBinding
+      apiVersion: rbac.authorization.k8s.io/v1beta1
+      metadata:
+        name: tiller-clusterrolebinding
+      subjects:
+        - kind: ServiceAccount
+          name: tiller
+          namespace: kube-system
+      roleRef:
+        kind: ClusterRole
+        name: cluster-admin
+        apiGroup: ""
+    dest: /tmp/helm-rbac.yaml
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: install helm
+  shell: |
+    curl -Lo helm.tar.gz https://storage.googleapis.com/kubernetes-helm/helm-v2.9.1-linux-amd64.tar.gz
+    tar -xzf helm.tar.gz
+    mv linux-amd64/helm /usr/local/bin/
+    rm -f helm.tar.gz
+    rm -f linux-amd64
+    kubectl create -f /tmp/helm-rbac.yaml
+    kubectl create serviceaccount --namespace kube-system tiller
+    kubectl create clusterrolebinding tiller-cluster-rule --clusterrole=cluster-admin --serviceaccount=kube-system:tiller
+    helm init --upgrade
+    kubectl patch deploy --namespace kube-system tiller-deploy -p '{"spec":{"template":{"spec":{"serviceAccount":"tiller"}}}}'
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: cleanup cronjob
+  copy:
+    content: |
+      0 22 * * * docker system prune -af >/dev/null
+    dest: /etc/cron.d/kubernetes
+    mode: 0777
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: install hostpath provisioner
+  shell: |
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/rbac.yaml
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/deployment.yaml
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/storageclass.yaml
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: patch kube-proxy
+  shell: |
+    kubectl get configmap kube-proxy -n kube-system -o yaml > /tmp/kube-proxy-config-map.yaml
+    sed -i "/nodePortAddresses:/c\    nodePortAddresses: [{{ kubernetes_node_port_range | replace('/','\/') }}]" /tmp/kube-proxy-config-map.yaml
+    kubectl patch configmap kube-proxy -n kube-system -p "$(cat /tmp/kube-proxy-config-map.yaml)"
+    kubectl delete pod -n kube-system "$(kubectl get pods -n kube-system | grep kube-proxy | cut -d " " -f1)"
+    rm -f /tmp/kube-proxy-config-map.yaml

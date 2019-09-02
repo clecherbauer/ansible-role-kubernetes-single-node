@@ -1,0 +1,7 @@
+kubernetes_host: localhost
+kubernetes_ip: 127.0.0.1
+kubernetes_node_port_range: 127.0.0.0/8
+kubernetes_remote_user: selbstmade
+kubernetes_docker_registry: registry.gitlab.com
+kubernetes_docker_registry_user: user
+kubernetes_docker_registry_password: pass
