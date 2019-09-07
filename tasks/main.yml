@@ -96,7 +96,7 @@
 
 - name: add gitlab registry credentials
   shell: |
-    kubectl create secret docker-registry regcred --docker-server={{ kubernetes_docker_registry }} --docker-username={{ kubernetes_docker_registry_user }} --docker-password='{{ kubernetes_docker_registry_password }}' --docker-email={{ kubernetes_docker_registry_user }}
+    kubectl create secret docker-registry regcred --docker-server={{ kubernetes_docker_registry }} --docker-username={{ kubernetes_docker_registry_user }} --docker-password={{ kubernetes_docker_registry_password }} --docker-email={{ kubernetes_docker_registry_user }}
   when: stat_kubeletconfig.stat.exists == False
 
 - name: copy helm rbac config
