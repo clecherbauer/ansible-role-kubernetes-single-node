@@ -8,6 +8,11 @@
     regexp: '^(?!#)(.+?\sswap\s+sw\s+.*)$'
     replace: '#\1'
 
+- name: install apt-transport-https
+  package:
+    name: "apt-transport-https"
+    state: latest
+
 - name: add kubernetes repo key
   shell:
     curl -L https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo apt-key add -
@@ -99,6 +104,13 @@
     kubectl create secret docker-registry regcred --docker-server={{ kubernetes_docker_registry }} --docker-username={{ kubernetes_docker_registry_user }} --docker-password={{ kubernetes_docker_registry_password }} --docker-email={{ kubernetes_docker_registry_user }}
   when: stat_kubeletconfig.stat.exists == False
 
+- name: install hostpath provisioner
+  shell: |
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/rbac.yaml
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/deployment.yaml
+    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/storageclass.yaml
+  when: stat_kubeletconfig.stat.exists == False
+
 - name: copy helm rbac config
   copy:
     content: |
@@ -134,19 +146,65 @@
     helm init --service-account tiller --override spec.selector.matchLabels.'name'='tiller',spec.selector.matchLabels.'app'='helm' --output yaml | sed 's@apiVersion: extensions/v1beta1@apiVersion: apps/v1@' | kubectl apply -f -
   when: stat_kubeletconfig.stat.exists == False
 
+- name: wait until tiller is running
+  shell: "kubectl rollout status deployment tiller-deploy -n kube-system"
+
+- name: update helm repos
+  shell: |
+    helm init
+    helm repo update
+
+- name: check if kube-state-metrics is installed
+  shell: |
+    helm ls | grep kube-state-metric | wc -l
+  register: kube_state_metrics_installed
+
+- name: install kube-state-metrics
+  shell: |
+    helm install stable/kube-state-metrics --name kube-state-metrics --namespace kube-system --set "service.type=NodePort" --set "service.nodePort=32000"
+  when: kube_state_metrics_installed.stdout != "1"
+
+- name: check if traefik is installed
+  shell: |
+    helm ls | grep traefik | wc -l
+  register: traefik_installed
+  when: kubernetes_traefik == True
+
+- name: copy traefik helm chart
+  copy:
+    content: |
+      ssl:
+        enabled: false
+      acme:
+        enabled: false
+      dashboard:
+        enabled: false
+      deployment:
+        hostPort:
+          dashboardEnabled: false
+      externalIP: {{  ansible_default_ipv4.address  }}
+      rbac:
+        enabled: true
+      cpuRequest: 500m
+      cpuLimit: 1000m
+      memoryRequest: 100Mi
+      memoryLimit: 150Mi
+      serviceType: LoadBalancer
+      externalTrafficPolicy: Local
+    dest: /tmp/traefik.yaml
+  when: kubernetes_traefik == True and traefik_installed.stdout != "1"
+
+- name: install traefik
+  shell: |
+    helm install stable/traefik --name traefik --namespace=kube-system --values /tmp/traefik.yaml
+  when: kubernetes_traefik == True and traefik_installed.stdout != "1"
+
 - name: cleanup cronjob
   copy:
     content: |
-      0 22 * * * docker system prune -af >/dev/null
+      0 22 * * * root docker system prune -af >/dev/null
     dest: /etc/cron.d/kubernetes
     mode: 0777
-  when: stat_kubeletconfig.stat.exists == False
-
-- name: install hostpath provisioner
-  shell: |
-    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/rbac.yaml
-    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/deployment.yaml
-    kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/storageclass.yaml
   when: stat_kubeletconfig.stat.exists == False
 
 - name: patch kube-proxy
