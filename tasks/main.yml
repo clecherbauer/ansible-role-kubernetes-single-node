@@ -22,15 +22,17 @@
     repo: "deb http://apt.kubernetes.io/ kubernetes-xenial main"
     state: present
 
-- name: install kubernetes
-  package:
-    name: "{{ item }}"
-    state: latest
+- name: find latest patch version of kubernetes
+  shell: "apt-cache madison kubelet | grep {{ kubernetes_version }} | head -n 1 | cut -d \"|\" -f2 | xargs"
+  register: latest_kubernetes_patch
+
+- name: install kubernetes packages
+  apt:
+    name: "{{ item }}={{ latest_kubernetes_patch.stdout }}"
   loop:
     - kubelet
     - kubeadm
     - kubectl
-    - kubernetes-cni
 
 - name: create ca certs dir
   file:
