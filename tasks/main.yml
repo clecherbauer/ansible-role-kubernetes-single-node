@@ -29,6 +29,7 @@
 - name: install kubernetes packages
   apt:
     name: "{{ item }}={{ latest_kubernetes_patch.stdout }}"
+    force: yes
   loop:
     - kubelet
     - kubeadm
