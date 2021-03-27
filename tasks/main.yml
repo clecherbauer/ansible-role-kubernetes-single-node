@@ -46,7 +46,7 @@
 
 - name: init cluster as master
   shell:
-    kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1
+    kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1 --cluster-signing-duration 43800h0m0s
   when: stat_kubeletconfig.stat.exists == False
 
 - name: create kubectl config dir root
@@ -66,6 +66,8 @@
   file:
     path: /home/{{ kubernetes_remote_user }}/.kube
     state: directory
+    owner: "{{ kubernetes_remote_user }}"
+    recurse: yes
   when: stat_kubeletconfig.stat.exists == False
 
 - name: copy kubectl config remote user
@@ -155,6 +157,8 @@
 - name: update helm repos
   shell: |
     helm init
+    helm repo remove stable
+    helm repo add stable https://charts.helm.sh/stable
     helm repo update
 
 - name: check if kube-state-metrics is installed
@@ -208,7 +212,6 @@
       0 22 * * * root docker system prune -af >/dev/null
     dest: /etc/cron.d/kubernetes
     mode: 0777
-  when: stat_kubeletconfig.stat.exists == False
 
 - name: patch kube-proxy
   shell: |
