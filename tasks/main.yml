@@ -35,6 +35,25 @@
     - kubeadm
     - kubectl
 
+- name: reset script
+  copy:
+    content: |
+      #!/bin/bash
+
+      kubeadm reset -f
+      systemctl stop kubelet
+      rm -Rf /home/comsolit/.kube/
+      systemctl stop docker
+      rm -rf /var/lib/cni/
+      rm -rf /var/lib/kubelet/*
+      rm -rf /run/flannel
+      rm -rf /etc/cni/
+      systemctl start docker
+      docker system prune -a -f
+
+    dest: /usr/local/bin/k8s-cluster-reset.sh
+    mode: 0777
+
 - name: create ca certs dir
   file:
     path: /etc/kubernetes/pki
