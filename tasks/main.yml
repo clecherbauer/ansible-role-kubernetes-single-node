@@ -46,7 +46,7 @@
 
 - name: init cluster as master
   shell:
-    kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1 --cluster-signing-duration 43800h0m0s
+    kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1
   when: stat_kubeletconfig.stat.exists == False
 
 - name: create kubectl config dir root
