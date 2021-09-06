@@ -78,6 +78,7 @@
   copy:
     src: /etc/kubernetes/admin.conf
     dest: /root/.kube/config
+    mode: 0600
     remote_src: yes
   when: stat_kubeletconfig.stat.exists == False
 
@@ -93,19 +94,13 @@
   copy:
     src: /etc/kubernetes/admin.conf
     dest: /home/{{ kubernetes_remote_user }}/.kube/config
+    mode: 0600
     remote_src: yes
   when: stat_kubeletconfig.stat.exists == False
 
 - name: register contents of /etc/kubernetes/admin.conf
   command: cat /etc/kubernetes/admin.conf
   register: kubelet_config_content
-  when: stat_kubeletconfig.stat.exists == False
-
-- name: print kubectl config
-  debug:
-    msg:
-      - "The value of /etc/kubernetes/admin.conf is:"
-      - "{{ kubelet_config_content.stdout }}"
   when: stat_kubeletconfig.stat.exists == False
 
 - name: allow single node cluster
@@ -146,22 +141,22 @@
   shell: |
     helm init
     helm repo remove stable
-    helm repo add stable https://charts.helm.sh/stable
+    helm repo add bitnami https://charts.bitnami.com/bitnami
     helm repo update
 
 - name: check if kube-state-metrics is installed
   shell: |
-    helm ls | grep kube-state-metric | wc -l
+    helm ls --namespace kube-system | grep kube-state-metric | wc -l
   register: kube_state_metrics_installed
 
 - name: install kube-state-metrics
   shell: |
-    helm install stable/kube-state-metrics --name kube-state-metrics --namespace kube-system --set "service.type=NodePort" --set "service.nodePort=32000"
+    helm install kube-state-metrics bitnami/kube-state-metrics --namespace kube-system --set "service.type=NodePort" --set "service.nodePort=32000"
   when: kube_state_metrics_installed.stdout != "1"
 
 - name: check if traefik is installed
   shell: |
-    helm ls | grep traefik | wc -l
+    helm ls --namespace kube-system | grep traefik | wc -l
   register: traefik_installed
   when: kubernetes_traefik == True
 
@@ -191,7 +186,7 @@
 
 - name: install traefik
   shell: |
-    helm install stable/traefik --name traefik --namespace=kube-system --values /tmp/traefik.yaml
+    helm install traefik bitnami/traefik --namespace=kube-system --values /tmp/traefik.yaml
   when: kubernetes_traefik == True and traefik_installed.stdout != "1"
 
 - name: cleanup cronjob
