@@ -135,43 +135,12 @@
     kubectl create -f https://raw.githubusercontent.com/MaZderMind/hostpath-provisioner/master/manifests/storageclass.yaml
   when: stat_kubeletconfig.stat.exists == False
 
-- name: copy helm rbac config
-  copy:
-    content: |
-      apiVersion: v1
-      kind: ServiceAccount
-      metadata:
-        name: tiller
-        namespace: kube-system
-      ---
-      kind: ClusterRoleBinding
-      apiVersion: rbac.authorization.k8s.io/v1beta1
-      metadata:
-        name: tiller-clusterrolebinding
-      subjects:
-        - kind: ServiceAccount
-          name: tiller
-          namespace: kube-system
-      roleRef:
-        kind: ClusterRole
-        name: cluster-admin
-        apiGroup: ""
-    dest: /tmp/helm-rbac.yaml
-  when: stat_kubeletconfig.stat.exists == False
-
 - name: install helm
   shell: |
-    curl -sLo helm.tar.gz https://get.helm.sh/helm-v2.14.0-linux-amd64.tar.gz
-    tar -xzf helm.tar.gz
-    mv linux-amd64/helm /usr/local/bin/
-    rm -f helm.tar.gz
-    rm -Rf linux-amd64
-    kubectl create -f /tmp/helm-rbac.yaml
-    helm init --service-account tiller --override spec.selector.matchLabels.'name'='tiller',spec.selector.matchLabels.'app'='helm' --output yaml | sed 's@apiVersion: extensions/v1beta1@apiVersion: apps/v1@' | kubectl apply -f -
+    curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
+    chmod 700 get_helm.sh
+    ./get_helm.sh
   when: stat_kubeletconfig.stat.exists == False
-
-- name: wait until tiller is running
-  shell: "kubectl rollout status deployment tiller-deploy -n kube-system"
 
 - name: update helm repos
   shell: |
