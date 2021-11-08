@@ -154,41 +154,6 @@
     helm install kube-state-metrics bitnami/kube-state-metrics --namespace kube-system --set "service.type=NodePort" --set "service.nodePort=32000"
   when: kube_state_metrics_installed.stdout != "1"
 
-- name: check if traefik is installed
-  shell: |
-    helm ls --namespace kube-system | grep traefik | wc -l
-  register: traefik_installed
-  when: kubernetes_traefik == True
-
-- name: copy traefik helm chart
-  copy:
-    content: |
-      ssl:
-        enabled: false
-      acme:
-        enabled: false
-      dashboard:
-        enabled: false
-      deployment:
-        hostPort:
-          dashboardEnabled: false
-      externalIP: {{  ansible_default_ipv4.address  }}
-      rbac:
-        enabled: true
-      cpuRequest: 500m
-      cpuLimit: 1000m
-      memoryRequest: 100Mi
-      memoryLimit: 150Mi
-      serviceType: LoadBalancer
-      externalTrafficPolicy: Local
-    dest: /tmp/traefik.yaml
-  when: kubernetes_traefik == True and traefik_installed.stdout != "1"
-
-- name: install traefik
-  shell: |
-    helm install traefik bitnami/traefik --namespace=kube-system --values /tmp/traefik.yaml
-  when: kubernetes_traefik == True and traefik_installed.stdout != "1"
-
 - name: cleanup cronjob
   copy:
     content: |

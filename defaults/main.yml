@@ -5,5 +5,4 @@ kubernetes_remote_user: selbstmade
 kubernetes_docker_registry: registry.gitlab.com
 kubernetes_docker_registry_user: user
 kubernetes_docker_registry_password: pass
-kubernetes_traefik: False
 kubernetes_version: "1.17"
