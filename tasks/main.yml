@@ -35,6 +35,13 @@
     - kubeadm
     - kubectl
 
+- name: install containerd packages
+  apt:
+    name: "{{ item }}"
+  loop:
+    - containerd.io
+  when: kubernetes_version | float >= 1.24
+
 - name: reset script
   copy:
     content: |
@@ -43,16 +50,40 @@
       kubeadm reset -f
       systemctl stop kubelet
       rm -Rf /home/comsolit/.kube/
+      docker system prune -a -f
       systemctl stop docker
       rm -rf /var/lib/cni/
       rm -rf /var/lib/kubelet/*
       rm -rf /run/flannel
       rm -rf /etc/cni/
       systemctl start docker
-      docker system prune -a -f
 
     dest: /usr/local/bin/k8s-cluster-reset.sh
     mode: 0777
+  when: kubernetes_version | float <= 1.19
+
+- name: reset script
+  copy:
+    content: |
+      #!/bin/bash
+
+      kubeadm reset -f
+      systemctl stop kubelet
+      rm -Rf /home/comsolit/.kube/
+      crictl rmp --all --force
+      crictl rm --all --force
+      crictl rmi --all --prune
+      systemctl stop containerd
+      rm -rf /var/lib/cni/
+      rm -rf /var/lib/kubelet/*
+      rm -rf /run/flannel
+      rm -rf /etc/cni/
+      rm -rf /etc/containerd/
+      systemctl start containerd
+
+    dest: /usr/local/bin/k8s-cluster-reset.sh
+    mode: 0777
+  when: kubernetes_version | float >= 1.24
 
 - name: create ca certs dir
   file:
@@ -107,6 +138,11 @@
   shell:
     kubectl taint nodes --all node-role.kubernetes.io/master-
   when: stat_kubeletconfig.stat.exists == False
+
+- name: allow single node cluster
+  shell:
+    kubectl taint nodes --all node-role.kubernetes.io/control-plane-
+  when: stat_kubeletconfig.stat.exists == False and kubernetes_version | float >= 1.24
 
 - name: add flannel
   shell: |
