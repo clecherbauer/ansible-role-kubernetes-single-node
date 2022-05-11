@@ -94,6 +94,33 @@
     path: /etc/kubernetes/kubelet.conf
   register: stat_kubeletconfig
 
+- name: configure containderd
+  shell: |
+    mkdir /etc/containerd
+    containerd config default | sudo tee /etc/containerd/config.toml
+  when: stat_kubeletconfig.stat.exists == False and kubernetes_version | float >= 1.24
+
+- name: modify containderd config
+  lineinfile:
+    path: /etc/containerd/config.toml
+    insertafter: "          [plugins.\"io.containerd.grpc.v1.cri\".containerd.runtimes.runc.options]"
+    line: "            SystemdCgroup = true"
+  when: stat_kubeletconfig.stat.exists == False and kubernetes_version | float >= 1.24
+
+- name: restart containderd
+  shell: systemctl restart containerd
+  when: stat_kubeletconfig.stat.exists == False and kubernetes_version | float >= 1.24
+
+- name: ensure containerd is in a running state
+  service:
+    name: containerd
+    state: started
+  register: containerd_details
+  until: containerd_details.status.ActiveState == "active"
+  retries: 10
+  delay: 5
+  when: stat_kubeletconfig.stat.exists == False and kubernetes_version | float >= 1.24
+
 - name: init cluster as master
   shell:
     kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address {{ kubernetes_ip }} --apiserver-cert-extra-sans 127.0.0.1
@@ -133,6 +160,30 @@
   command: cat /etc/kubernetes/admin.conf
   register: kubelet_config_content
   when: stat_kubeletconfig.stat.exists == False
+
+- name: wait until cluster is available
+  command: kubectl get namespaces
+  register: kubectl_details
+  retries: 10
+  delay: 5
+  until: kubectl_details.rc == 0
+  when: stat_kubeletconfig.stat.exists == False
+
+- name: Wait for all control-plane pods become created
+  shell: "kubectl get po --namespace=kube-system --selector tier=control-plane --output=jsonpath='{.items[*].metadata.name}'"
+  register: control_plane_pods_created
+  until: item in control_plane_pods_created.stdout
+  retries: 10
+  delay: 30
+  with_items:
+    - etcd
+    - kube-apiserver
+    - kube-controller-manager
+    - kube-scheduler
+
+- name: Wait for control-plane pods become ready
+  shell: "kubectl wait --namespace=kube-system --for=condition=Ready pods --selector tier=control-plane --timeout=600s"
+  register: control_plane_pods_ready
 
 - name: allow single node cluster
   shell:
